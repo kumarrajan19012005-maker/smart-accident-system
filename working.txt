@@ -1,0 +1,531 @@
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <Wire.h>
+#include <MPU6050.h>
+#include <TinyGPS++.h>
+#include <HTTPClient.h>
+
+// ===== WiFi =====
+const char* ssid     = "realme GT Master Editior";
+const char* password = "00000001";
+
+// ===== Backend =====
+const char* databaseApiUrl = "http://192.168.1.5:8000/api/accidents";
+const char* deviceId       = "esp32-vehicle-01";
+
+// ===== Telegram =====
+const char* botToken = "8146453620:AAEB1lH6qbTEsyA9qPcxa3j-Ca7NOeq5oFQ";
+const char* chatID   = "1521522572";
+
+// ===== MPU6050 =====
+MPU6050 mpu;
+bool mpuOK = false;
+int16_t ax, ay, az;
+
+// ===== MPU Calibration Offsets =====
+long offsetX = 0;
+long offsetY = 0;
+long offsetZ = 0;
+
+// ===== GPS (NEO-6M) =====
+TinyGPSPlus gps;
+#define GPS_RX 16      // GPS TX  -> ESP32 GPIO16 (RX2)
+#define GPS_TX 17      // GPS RX  <- ESP32 GPIO17 (TX2)
+#define GPS_BAUD 9600
+HardwareSerial gpsSerial(2);   // Uses Serial2 (UART2)
+
+double latitude = 0.0;
+double longitude = 0.0;
+bool gpsFixAvailable = false;
+unsigned long totalGpsCharsSeen = 0;
+unsigned long lastGpsCharMillis = 0;
+unsigned long lastGpsDiagMillis = 0;
+unsigned long lastGpsWarningMillis = 0;
+bool gpsNoDataWarningPrinted = false;
+
+// ===== Vibration Sensor =====
+#define VIBRATION_PIN 34
+
+// ===== Settings =====
+#define RESET_AFTER      30000
+#define ACCEL_THRESHOLD  20000
+#define CONFIRM_COUNT    3
+#define DEBOUNCE_WINDOW  500
+
+// ===== State Variables =====
+bool accidentDetected = false;
+bool alertSent = false;
+unsigned long alertTime = 0;
+int alertCount = 0;
+unsigned long lastTriggerTime = 0;
+
+WiFiServer server(80);
+
+void gpsDelay(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {
+    while (gpsSerial.available()) {
+      char c = gpsSerial.read();
+      gps.encode(c);
+      totalGpsCharsSeen++;
+      lastGpsCharMillis = millis();
+    }
+    delay(5);
+  }
+}
+
+void calibrateMPU() {
+  if (!mpuOK) return;
+
+  Serial.println("[MPU] Calibrating MPU6050. Keep ESP32 still.");
+  long sx = 0;
+  long sy = 0;
+  long sz = 0;
+
+  for (int i = 0; i < 100; i++) {
+    mpu.getAcceleration(&ax, &ay, &az);
+    sx += ax;
+    sy += ay;
+    sz += az;
+    delay(10);
+  }
+
+  offsetX = sx / 100;
+  offsetY = sy / 100;
+  offsetZ = sz / 100;
+
+  Serial.println("[MPU] Calibration complete.");
+  Serial.print("[MPU] Offsets -> X: "); Serial.print(offsetX);
+  Serial.print(" Y: "); Serial.print(offsetY);
+  Serial.print(" Z: "); Serial.println(offsetZ);
+}
+
+String getSeverity(int16_t cx, int16_t cy, int16_t cz, bool vibAlert) {
+  int maxAccel = max(abs(cx), max(abs(cy), abs(cz)));
+  if (vibAlert && maxAccel > 26000) return "critical";
+  if (maxAccel > 24000) return "critical";
+  if (maxAccel > 22000) return "high";
+  if (maxAccel > 18000) return "medium";
+  return "low";
+}
+
+String buildSensorTime() {
+  if (!gps.date.isValid() || !gps.time.isValid()) {
+    return "";
+  }
+
+  String sensorTime = "";
+  sensorTime += String(gps.date.year());
+  sensorTime += "-";
+  sensorTime += (gps.date.month() < 10 ? "0" : "");
+  sensorTime += String(gps.date.month());
+  sensorTime += "-";
+  sensorTime += (gps.date.day() < 10 ? "0" : "");
+  sensorTime += String(gps.date.day());
+  sensorTime += "T";
+  sensorTime += (gps.time.hour() < 10 ? "0" : "");
+  sensorTime += String(gps.time.hour());
+  sensorTime += ":";
+  sensorTime += (gps.time.minute() < 10 ? "0" : "");
+  sensorTime += String(gps.time.minute());
+  sensorTime += ":";
+  sensorTime += (gps.time.second() < 10 ? "0" : "");
+  sensorTime += String(gps.time.second());
+  sensorTime += "Z";
+  return sensorTime;
+}
+
+String buildLocationText() {
+  if (gpsFixAvailable) {
+    return String(latitude, 6) + ", " + String(longitude, 6);
+  }
+  return "NA";
+}
+
+String buildTelegramMessage() {
+  String msg = "ACCIDENT DETECTED!\n";
+  msg += "Device: " + String(deviceId) + "\n";
+
+  if (gpsFixAvailable) {
+    msg += "Latitude: " + String(latitude, 6) + "\n";
+    msg += "Longitude: " + String(longitude, 6) + "\n";
+    msg += "Location:\n";
+    msg += "https://maps.google.com/?q=";
+    msg += String(latitude, 6) + "," + String(longitude, 6);
+  } else {
+    msg += "Location: NA\n";
+    msg += "Reason: GPS location unavailable at alert time.";
+  }
+
+  return msg;
+}
+
+void printGpsDiagnostics() {
+  Serial.println("----- GPS DIAGNOSTICS -----");
+  Serial.print("[GPS] Module assumed: NEO-6M");
+  Serial.println();
+  Serial.print("[GPS] UART pins -> ESP32 RX: "); Serial.print(GPS_RX);
+  Serial.print(" TX: "); Serial.println(GPS_TX);
+  Serial.print("[GPS] Configured baud: "); Serial.println(GPS_BAUD);
+  Serial.print("[GPS] Total chars seen: "); Serial.println(totalGpsCharsSeen);
+  Serial.print("[GPS] TinyGPS charsProcessed(): "); Serial.println(gps.charsProcessed());
+  Serial.print("[GPS] TinyGPS sentencesWithFix(): "); Serial.println(gps.sentencesWithFix());
+  Serial.print("[GPS] TinyGPS failedChecksum(): "); Serial.println(gps.failedChecksum());
+  Serial.print("[GPS] Location valid: "); Serial.println(gps.location.isValid() ? "YES" : "NO");
+  Serial.print("[GPS] Location updated: "); Serial.println(gps.location.isUpdated() ? "YES" : "NO");
+  Serial.print("[GPS] Date valid: "); Serial.println(gps.date.isValid() ? "YES" : "NO");
+  Serial.print("[GPS] Time valid: "); Serial.println(gps.time.isValid() ? "YES" : "NO");
+  Serial.print("[GPS] Satellites valid: "); Serial.println(gps.satellites.isValid() ? "YES" : "NO");
+
+  if (gps.satellites.isValid()) {
+    Serial.print("[GPS] Satellites count: ");
+    Serial.println(gps.satellites.value());
+  }
+
+  Serial.print("[GPS] HDOP valid: "); Serial.println(gps.hdop.isValid() ? "YES" : "NO");
+  if (gps.hdop.isValid()) {
+    Serial.print("[GPS] HDOP: ");
+    Serial.println(gps.hdop.value());
+  }
+
+  if (gpsFixAvailable) {
+    Serial.print("[GPS] Last stored latitude: ");
+    Serial.println(latitude, 6);
+    Serial.print("[GPS] Last stored longitude: ");
+    Serial.println(longitude, 6);
+  } else {
+    Serial.println("[GPS] No valid GPS fix stored yet.");
+  }
+
+  if (totalGpsCharsSeen == 0) {
+    Serial.println("[GPS][ERROR] No serial data received from GPS.");
+    Serial.println("[GPS][CHECK] Check power, common GND, TX/RX wiring, and baud rate.");
+  } else if (totalGpsCharsSeen < 20) {
+    Serial.println("[GPS][ERROR] Only a few GPS characters received. Serial stream is incomplete or unstable.");
+    Serial.println("[GPS][CHECK] Recheck wiring, baud rate, and GPS module power stability.");
+  } else if (!gps.location.isValid()) {
+    Serial.println("[GPS][INFO] GPS serial stream is present, but location fix is not valid yet.");
+    Serial.println("[GPS][INFO] Move outdoors and wait for satellite lock.");
+  } else {
+    Serial.println("[GPS][OK] GPS stream and valid fix are both available.");
+  }
+
+  Serial.println("---------------------------");
+}
+
+void updateGpsState() {
+  while (gpsSerial.available()) {
+    char c = gpsSerial.read();
+    gps.encode(c);
+    totalGpsCharsSeen++;
+    lastGpsCharMillis = millis();
+  }
+
+  if (gps.location.isValid()) {
+    latitude = gps.location.lat();
+    longitude = gps.location.lng();
+    gpsFixAvailable = true;
+  }
+
+  if (millis() - lastGpsDiagMillis > 3000) {
+    lastGpsDiagMillis = millis();
+    printGpsDiagnostics();
+  }
+
+  if (millis() > 5000 && totalGpsCharsSeen == 0 && !gpsNoDataWarningPrinted) {
+    gpsNoDataWarningPrinted = true;
+    Serial.println("[GPS][FATAL] No GPS serial data received after 5 seconds.");
+    Serial.println("[GPS][CHECK] GPS TX -> ESP32 GPIO16 (RX2)");   // FIXED: was GPIO 4
+    Serial.println("[GPS][CHECK] GPS RX -> ESP32 GPIO17 (TX2)");   // FIXED: was GPIO 5
+    Serial.println("[GPS][CHECK] Common ground between NEO-6M and ESP32");
+    Serial.println("[GPS][CHECK] NEO-6M power supply: use 3.3V only");
+    Serial.println("[GPS][CHECK] NEO-6M baud rate expected by this code: 9600");
+  }
+
+  if (millis() > 5000 && totalGpsCharsSeen > 0 && totalGpsCharsSeen < 20 && millis() - lastGpsWarningMillis > 8000) {
+    lastGpsWarningMillis = millis();
+    Serial.println("[GPS][WARN] GPS is not producing a healthy serial stream yet.");
+    Serial.println("[GPS][WARN] Only a few characters have arrived. This is not enough for a full NMEA sentence.");
+  }
+
+  if (millis() > 5000 && totalGpsCharsSeen >= 20 && !gps.location.isValid() && millis() - lastGpsWarningMillis > 8000) {
+    lastGpsWarningMillis = millis();
+    Serial.println("[GPS][INFO] GPS data is flowing, but location fix is still unavailable.");
+    Serial.println("[GPS][INFO] Wait outdoors for 2-5 minutes for the first lock.");
+  }
+}
+
+void sendTelegram(const String& message) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[TG][ERROR] WiFi not connected. Cannot send Telegram message.");
+    return;
+  }
+
+  if (String(botToken) == "YOUR_BOT_TOKEN" || String(chatID) == "YOUR_CHAT_ID") {
+    Serial.println("[TG][ERROR] Telegram credentials are not configured.");
+    Serial.println("[TG][CHECK] Replace YOUR_BOT_TOKEN and YOUR_CHAT_ID in the code.");
+    return;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+
+  String encoded = message;
+  encoded.replace("%", "%25");
+  encoded.replace(" ", "%20");
+  encoded.replace("\n", "%0A");
+  encoded.replace(":", "%3A");
+  encoded.replace(",", "%2C");
+  encoded.replace("/", "%2F");
+  encoded.replace("?", "%3F");
+  encoded.replace("=", "%3D");
+
+  String url = "https://api.telegram.org/bot";
+  url += botToken;
+  url += "/sendMessage?chat_id=";
+  url += chatID;
+  url += "&text=";
+  url += encoded;
+
+  Serial.println("[TG] Sending Telegram alert...");
+
+  if (!http.begin(client, url)) {
+    Serial.println("[TG][ERROR] Failed to initialize HTTPS connection for Telegram.");
+    return;
+  }
+
+  int httpCode = http.GET();
+  if (httpCode > 0) {
+    String response = http.getString();
+    Serial.println("[TG][OK] Telegram request completed.");
+    Serial.print("[TG] HTTP code: "); Serial.println(httpCode);
+    Serial.print("[TG] Response: "); Serial.println(response);
+  } else {
+    Serial.println("[TG][ERROR] Telegram request failed.");
+    Serial.print("[TG] Error detail: "); Serial.println(http.errorToString(httpCode));
+  }
+
+  http.end();
+}
+
+void sendToDatabase(bool vibAlert, int16_t cx, int16_t cy, int16_t cz) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[DB][ERROR] WiFi not connected. Cannot send accident report to database.");
+    return;
+  }
+
+  HTTPClient http;
+  if (!http.begin(databaseApiUrl)) {
+    Serial.println("[DB][ERROR] Failed to initialize HTTP connection to backend.");
+    Serial.println("[DB][CHECK] Verify databaseApiUrl and backend server availability.");
+    return;
+  }
+
+  http.addHeader("Content-Type", "application/json");
+
+  String severity = getSeverity(cx, cy, cz, vibAlert);
+  String sensorTime = buildSensorTime();
+
+  String payload = "{";
+  payload += "\"device_id\":\"" + String(deviceId) + "\",";
+  payload += "\"accident_detected\":true,";
+  payload += "\"severity\":\"" + severity + "\",";
+
+  if (gpsFixAvailable) {
+    payload += "\"latitude\":" + String(latitude, 6) + ",";
+    payload += "\"longitude\":" + String(longitude, 6) + ",";
+  } else {
+    payload += "\"latitude\":0.0,";
+    payload += "\"longitude\":0.0,";
+  }
+
+  payload += "\"location_text\":\"" + buildLocationText() + "\",";
+  payload += "\"sensor_details\":\"MPU6050 + vibration sensor\",";
+
+  if (sensorTime.length() > 0) {
+    payload += "\"sensor_time\":\"" + sensorTime + "\",";
+  }
+
+  payload += "\"raw_sensor_data\":{";
+  payload += "\"mpu_x\":" + String(cx) + ",";
+  payload += "\"mpu_y\":" + String(cy) + ",";
+  payload += "\"mpu_z\":" + String(cz) + ",";
+  payload += "\"vibration_triggered\":" + String(vibAlert ? "true" : "false") + ",";
+  payload += "\"gps_fix_available\":" + String(gpsFixAvailable ? "true" : "false") + ",";
+  payload += "\"gps_chars_seen\":" + String(totalGpsCharsSeen);
+  payload += "}}";
+
+  Serial.println("[DB] Sending accident report to backend...");
+  Serial.print("[DB] GPS available: "); Serial.println(gpsFixAvailable ? "YES" : "NO");
+  Serial.print("[DB] Payload: "); Serial.println(payload);
+
+  int httpCode = http.POST(payload);
+  if (httpCode > 0) {
+    String response = http.getString();
+    Serial.println("[DB][OK] Backend request completed.");
+    Serial.print("[DB] HTTP code: "); Serial.println(httpCode);
+    Serial.print("[DB] Response: "); Serial.println(response);
+  } else {
+    Serial.println("[DB][ERROR] Backend request failed.");
+    Serial.print("[DB] Error detail: "); Serial.println(http.errorToString(httpCode));
+    Serial.println("[DB][CHECK] Ensure server.py is running and reachable from ESP32.");
+  }
+
+  http.end();
+}
+
+bool checkMPU(int16_t& cx, int16_t& cy, int16_t& cz) {
+  if (!mpuOK) return false;
+
+  mpu.getAcceleration(&ax, &ay, &az);
+
+  cx = ax - offsetX;
+  cy = ay - offsetY;
+  cz = az - offsetZ;
+
+  Serial.print("[MPU] cx: "); Serial.print(cx);
+  Serial.print(" cy: "); Serial.print(cy);
+  Serial.print(" cz: "); Serial.println(cz);
+
+  return (abs(cx) > ACCEL_THRESHOLD ||
+          abs(cy) > ACCEL_THRESHOLD ||
+          abs(cz) > ACCEL_THRESHOLD);
+}
+
+void sendAccidentAlert(bool vibAlert, int16_t cx, int16_t cy, int16_t cz) {
+  Serial.println("[ALERT] Accident confirmed. Starting Telegram and database reporting.");
+
+  if (gpsFixAvailable) {
+    Serial.print("[ALERT] GPS fix available at alert time. Latitude: ");
+    Serial.print(latitude, 6);
+    Serial.print(" Longitude: ");
+    Serial.println(longitude, 6);
+  } else {
+    Serial.println("[ALERT][WARN] GPS fix unavailable at alert time. Telegram will send Location: NA.");
+  }
+
+  sendTelegram(buildTelegramMessage());
+  sendToDatabase(vibAlert, cx, cy, cz);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(VIBRATION_PIN, INPUT_PULLUP);
+
+  Serial.println("========================================");
+  Serial.println("ESP32 Accident Detection System Starting");
+  Serial.println("========================================");
+
+  Wire.begin(21, 22);
+  mpu.initialize();
+  mpuOK = mpu.testConnection();
+  Serial.println(mpuOK ? "[MPU][OK] MPU6050 connected." : "[MPU][ERROR] MPU6050 connection failed.");
+  calibrateMPU();
+
+  Serial.println("[GPS] Starting NEO-6M serial interface...");
+  Serial.print("[GPS] RX pin: "); Serial.println(GPS_RX);
+  Serial.print("[GPS] TX pin: "); Serial.println(GPS_TX);
+  Serial.print("[GPS] Baud: "); Serial.println(GPS_BAUD);
+  gpsSerial.begin(GPS_BAUD, SERIAL_8N1, GPS_RX, GPS_TX);
+
+  WiFi.begin(ssid, password);
+  Serial.print("[WIFI] Connecting");
+  int tries = 0;
+  while (WiFi.status() != WL_CONNECTED && tries < 20) {
+    gpsDelay(500);
+    Serial.print(".");
+    tries++;
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println();
+    Serial.println("[WIFI][OK] Connected.");
+    Serial.print("[WIFI] ESP32 IP: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println();
+    Serial.println("[WIFI][ERROR] Connection failed.");
+    Serial.println("[WIFI][CHECK] Verify SSID/password and hotspot/router availability.");
+  }
+
+  server.begin();
+  Serial.println("[SYSTEM] Local debug HTTP server started.");
+  Serial.println("[SYSTEM] Accident detection logic active.");
+}
+
+void loop() {
+  updateGpsState();
+
+  bool vibAlert = (digitalRead(VIBRATION_PIN) == LOW);
+  int16_t cx = 0;
+  int16_t cy = 0;
+  int16_t cz = 0;
+  bool mpuAlert = checkMPU(cx, cy, cz);
+
+  if ((vibAlert || mpuAlert) && !alertSent) {
+    lastTriggerTime = millis();
+    alertCount++;
+
+    Serial.print("[ALERT] Trigger count: ");
+    Serial.println(alertCount);
+
+    if (alertCount >= CONFIRM_COUNT) {
+      accidentDetected = true;
+      alertSent = true;
+      alertTime = millis();
+      alertCount = 0;
+
+      sendAccidentAlert(vibAlert, cx, cy, cz);
+    }
+  } else if (!alertSent) {
+    if (millis() - lastTriggerTime > DEBOUNCE_WINDOW) {
+      if (alertCount > 0) {
+        Serial.println("[ALERT] No trigger inside debounce window. Count reset.");
+        alertCount = 0;
+      }
+    }
+  }
+
+  if (alertSent && millis() - alertTime > RESET_AFTER) {
+    alertSent = false;
+    accidentDetected = false;
+    alertCount = 0;
+    lastTriggerTime = 0;
+    Serial.println("[SYSTEM] Reset complete. Ready for next detection.");
+  }
+
+  WiFiClient client = server.available();
+  if (client) {
+    String req = "";
+    unsigned long timeout = millis() + 2000;
+
+    while (client.connected() && millis() < timeout) {
+      if (client.available()) {
+        char c = client.read();
+        req += c;
+        if (req.endsWith("\r\n\r\n")) break;
+      }
+    }
+
+    if (req.indexOf("/data") != -1) {
+      String json = "{";
+      json += "\"accident\":\"" + String(accidentDetected ? "YES" : "NO") + "\",";
+      json += "\"lat\":\"" + String(latitude, 6) + "\",";
+      json += "\"lng\":\"" + String(longitude, 6) + "\",";
+      json += "\"gps_valid\":\"" + String(gpsFixAvailable ? "YES" : "NO") + "\"";
+      json += "}";
+
+      client.println("HTTP/1.1 200 OK");
+      client.println("Content-Type: application/json");
+      client.println("Access-Control-Allow-Origin: *");
+      client.println("Connection: close");
+      client.println();
+      client.print(json);
+    }
+
+    client.stop();
+  }
+
+  delay(50);
+}

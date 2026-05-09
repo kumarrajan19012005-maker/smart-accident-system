@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>All Accident Reports</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{
+  --bg:#f0f4ff;
+  --surface:#ffffff;
+  --red:#ff3b3b;
+  --red-light:#fff0f0;
+  --orange:#ff8c42;
+  --orange-light:#fff5ee;
+  --green:#22c55e;
+  --green-light:#f0fdf4;
+  --blue:#3b82f6;
+  --blue-light:#eff6ff;
+  --text:#1a1f36;
+  --text2:#64748b;
+  --border:#e2e8f0;
+  --shadow:0 4px 24px rgba(0,0,0,0.07);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:10;box-shadow:0 1px 8px rgba(0,0,0,0.04)}
+.title h1{font-family:'Syne',sans-serif;font-size:1.25rem;font-weight:800}
+.title p{color:var(--text2);font-size:0.78rem;margin-top:2px}
+.actions{display:flex;gap:10px;align-items:center}
+.btn{border:none;border-radius:9px;padding:10px 14px;font-family:'DM Sans',sans-serif;font-weight:800;cursor:pointer;background:var(--blue-light);color:var(--blue)}
+.btn.primary{background:linear-gradient(135deg,var(--red),var(--orange));color:white}
+.content{padding:24px 28px;display:grid;gap:18px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{background:var(--surface);border:1.5px solid var(--border);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+.stat span{display:block;color:var(--text2);font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.5px}
+.stat strong{display:block;font-family:'Syne',sans-serif;font-size:1.45rem;margin-top:6px}
+.layout{display:grid;grid-template-columns:1.6fr 0.9fr;gap:18px;align-items:start}
+.panel{background:var(--surface);border:1.5px solid var(--border);border-radius:16px;padding:18px;box-shadow:var(--shadow)}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.panel-title{font-family:'Syne',sans-serif;font-size:0.95rem;font-weight:800}
+.panel-sub{font-size:0.74rem;color:var(--text2);margin-top:2px}
+.search{border:1.5px solid var(--border);border-radius:10px;padding:9px 12px;min-width:220px;font-family:'DM Sans',sans-serif;outline:none}
+.search:focus{border-color:var(--blue)}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;min-width:1040px}
+th{text-align:left;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.5px;color:var(--text2);padding:0 10px 10px;border-bottom:1px solid var(--border)}
+td{font-size:0.8rem;padding:11px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr{cursor:pointer}
+tr:hover td{background:var(--bg)}
+.badge{display:inline-block;border-radius:100px;padding:3px 9px;font-size:0.68rem;font-weight:800}
+.high,.critical{background:var(--red-light);color:var(--red)}
+.medium{background:var(--orange-light);color:var(--orange)}
+.low{background:var(--green-light);color:var(--green)}
+.active{background:#fef9c3;color:#b45309}
+.resolved{background:var(--green-light);color:var(--green)}
+.detail-grid{display:grid;gap:10px}
+.detail-row{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:11px}
+.detail-label{font-size:0.68rem;color:var(--text2);font-weight:800;text-transform:uppercase;letter-spacing:0.5px}
+.detail-value{font-size:0.86rem;font-weight:700;margin-top:4px;word-break:break-word;white-space:pre-wrap}
+.empty{padding:28px;text-align:center;color:var(--text2)}
+.map-panel{height:430px;padding:0;overflow:hidden}
+#allAccidentsMap{width:100%;height:100%;min-height:430px}
+.map-fallback{height:430px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--text2);padding:24px;background:var(--blue-light)}
+.map-action{border:none;border-radius:8px;background:var(--blue-light);color:var(--blue);font-family:'DM Sans',sans-serif;font-size:0.72rem;font-weight:800;padding:7px 10px;cursor:pointer;white-space:nowrap}
+.map-action:hover{background:var(--blue);color:white}
+@media(max-width:980px){
+  .summary{grid-template-columns:repeat(2,1fr)}
+  .layout{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .topbar{align-items:flex-start;flex-direction:column;padding:16px}
+  .content{padding:16px}
+  .summary{grid-template-columns:1fr}
+  .actions{width:100%;flex-wrap:wrap}
+  .btn,.search{flex:1;min-width:0}
+}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="title">
+    <h1>All Accident Reports</h1>
+    <p id="sourceText">Loading accident database...</p>
+  </div>
+  <div class="actions">
+    <input class="search" id="searchInput" type="search" placeholder="Search location, device, severity">
+    <button class="btn" onclick="loadAccidents()">Refresh</button>
+    <button class="btn primary" onclick="window.location.href='DashBoard_UI.html'">Dashboard</button>
+  </div>
+</div>
+
+<main class="content">
+  <section class="summary">
+    <div class="stat"><span>Total Accidents</span><strong id="totalCount">0</strong></div>
+    <div class="stat"><span>Active Cases</span><strong id="activeCount">0</strong></div>
+    <div class="stat"><span>Critical/High</span><strong id="criticalCount">0</strong></div>
+    <div class="stat"><span>Latest Record</span><strong id="latestId">--</strong></div>
+  </section>
+
+  <section class="panel map-panel">
+    <div id="allAccidentsMap"></div>
+  </section>
+
+  <section class="layout">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Database Accident List</div>
+          <div class="panel-sub">Click any row to view complete accident information.</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Expected Location</th><th>Latitude</th><th>Longitude</th><th>Time</th><th>Severity</th><th>Status</th><th>Device</th><th>Map</th>
+            </tr>
+          </thead>
+          <tbody id="accidentRows">
+            <tr><td colspan="9" class="empty">Loading accident reports...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Accident Details</div>
+          <div class="panel-sub">Latest accident is selected automatically.</div>
+        </div>
+      </div>
+      <div class="detail-grid" id="detailPanel">
+        <div class="empty">No accident selected.</div>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<script>
+function getAccidentApiEndpoint(){
+  const host = window.location.hostname || '127.0.0.1';
+  if(window.location.protocol.startsWith('http') && window.location.port === '8000'){
+    return `${window.location.origin}/api/accidents`;
+  }
+  return `http://${host}:8000/api/accidents`;
+}
+const accidentApiEndpoint = getAccidentApiEndpoint();
+let allAccidents = [];
+let accidentMap = null;
+let accidentMarkers = [];
+let selectedAccidentIndex = 0;
+let geocodeRunId = 0;
+const locationCache = JSON.parse(localStorage.getItem('accidentLocationCache') || '{}');
+
+function escapeHtml(value){
+  return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function formatTime(value){
+  if(!value) return 'Unknown';
+  const date = new Date(value);
+  if(Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+
+function coordinates(accident){
+  const lat = Number(accident.latitude);
+  const lng = Number(accident.longitude);
+  if(!Number.isFinite(lat) || !Number.isFinite(lng)) return ['Not available','Not available'];
+  return [lat.toFixed(6), lng.toFixed(6)];
+}
+
+function hasMapCoordinates(accident){
+  const lat = Number(accident.latitude);
+  const lng = Number(accident.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+}
+
+function locationCacheKey(accident){
+  const [lat, lng] = coordinates(accident);
+  return `${lat},${lng}`;
+}
+
+function fallbackLocation(accident){
+  const stored = accident.expected_location || accident.location_text || accident.location_name || '';
+  if(stored && stored !== 'NA') return stored;
+  return hasMapCoordinates(accident) ? coordinates(accident).join(', ') : 'GPS location not available';
+}
+
+function displayLocation(accident){
+  return accident.expected_location || fallbackLocation(accident);
+}
+
+function parseRawSensorData(accident){
+  const raw = accident.raw_sensor_data;
+  if(!raw) return {};
+  if(typeof raw === 'object') return raw;
+  try{
+    return JSON.parse(raw);
+  }catch(error){
+    return {};
+  }
+}
+
+function isDashboardDummyAccident(accident){
+  const raw = parseRawSensorData(accident);
+  return accident.device_id === 'dashboard-simulator' || raw.source === 'dashboard_simulation';
+}
+
+function severityClass(severity){
+  const value = String(severity || 'high').toLowerCase();
+  if(value === 'low') return 'low';
+  if(value === 'medium') return 'medium';
+  if(value === 'critical') return 'critical';
+  return 'high';
+}
+
+function renderRows(){
+  const query = document.getElementById('searchInput').value.trim().toLowerCase();
+  const rows = allAccidents.filter(accident => {
+    const haystack = [
+      accident.id,
+      accident.location_text,
+      accident.location_name,
+      accident.expected_location,
+      accident.device_id,
+      accident.severity,
+      accident.latitude,
+      accident.longitude
+    ].join(' ').toLowerCase();
+    return !query || haystack.includes(query);
+  });
+
+  const tbody = document.getElementById('accidentRows');
+  if(!rows.length){
+    tbody.innerHTML = '<tr><td colspan="9" class="empty">No accident reports found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map((accident, index) => {
+    const [lat, lng] = coordinates(accident);
+    const severity = String(accident.severity || 'high');
+    const statusText = accident.accident_detected ? 'Active' : 'Resolved';
+    const statusClass = accident.accident_detected ? 'active' : 'resolved';
+    return `<tr onclick="selectAccident(${allAccidents.indexOf(accident)})">
+      <td><b>#${escapeHtml(accident.id || index + 1)}</b></td>
+      <td>${escapeHtml(displayLocation(accident))}</td>
+      <td>${escapeHtml(lat)}</td>
+      <td>${escapeHtml(lng)}</td>
+      <td>${escapeHtml(formatTime(accident.sensor_time || accident.accident_time || accident.created_at))}</td>
+      <td><span class="badge ${severityClass(severity)}">${escapeHtml(severity.toUpperCase())}</span></td>
+      <td><span class="badge ${statusClass}">${statusText}</span></td>
+      <td>${escapeHtml(accident.device_id || 'unknown')}</td>
+      <td><button class="map-action" onclick="seeAccidentOnMap(event, ${allAccidents.indexOf(accident)})" ${hasMapCoordinates(accident) ? '' : 'disabled'}>See on map</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function detailRow(label, value){
+  return `<div class="detail-row"><div class="detail-label">${escapeHtml(label)}</div><div class="detail-value">${escapeHtml(value || 'Not available')}</div></div>`;
+}
+
+function selectAccident(index){
+  const accident = allAccidents[index];
+  if(!accident) return;
+  selectedAccidentIndex = index;
+  const [lat, lng] = coordinates(accident);
+  const raw = typeof accident.raw_sensor_data === 'string'
+    ? accident.raw_sensor_data
+    : JSON.stringify(accident.raw_sensor_data || {}, null, 2);
+  document.getElementById('detailPanel').innerHTML = [
+    detailRow('Record ID', `#${accident.id || 'NA'}`),
+    detailRow('Expected Location', displayLocation(accident)),
+    detailRow('Database Location', accident.location_text || accident.location_name || 'Unknown'),
+    detailRow('Coordinates', `${lat}, ${lng}`),
+    detailRow('Time', formatTime(accident.sensor_time || accident.accident_time || accident.created_at)),
+    detailRow('Severity', String(accident.severity || 'high').toUpperCase()),
+    detailRow('Status', accident.accident_detected ? 'Active accident alert' : 'Resolved'),
+    detailRow('Device', accident.device_id || 'unknown'),
+    detailRow('GPS Text', accident.gps_text || `${lat}, ${lng}`),
+    detailRow('Sensor Details', accident.sensor_details || 'Not available'),
+    detailRow('Raw Sensor Data', raw || 'Not available')
+  ].join('');
+}
+
+function initMap(){
+  const container = document.getElementById('allAccidentsMap');
+  if(!container || accidentMap) return;
+  if(typeof L === 'undefined'){
+    container.outerHTML = '<div class="map-fallback">OpenStreetMap library could not be loaded. Accident details are still available in the table.</div>';
+    return;
+  }
+  accidentMap = L.map('allAccidentsMap', { zoomControl:true }).setView([22.9734, 78.6569], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom:19,
+    attribution:'&copy; OpenStreetMap contributors'
+  }).addTo(accidentMap);
+}
+
+function markerColor(accident){
+  const severity = String(accident.severity || 'high').toLowerCase();
+  if(severity === 'low') return '#22c55e';
+  if(severity === 'medium') return '#ff8c42';
+  return '#ff3b3b';
+}
+
+function renderAccidentMap(){
+  initMap();
+  if(!accidentMap) return;
+
+  accidentMarkers.forEach(marker => marker.remove());
+  accidentMarkers = [];
+  const bounds = [];
+
+  allAccidents.forEach((accident, index) => {
+    if(!hasMapCoordinates(accident)) return;
+    const lat = Number(accident.latitude);
+    const lng = Number(accident.longitude);
+    const marker = L.circleMarker([lat, lng], {
+      radius:9,
+      color:markerColor(accident),
+      weight:2,
+      fillColor:markerColor(accident),
+      fillOpacity:0.85
+    }).addTo(accidentMap);
+    marker.bindPopup(`<b>${escapeHtml(displayLocation(accident))}</b><br>Record #${escapeHtml(accident.id || 'NA')}<br>${escapeHtml(coordinates(accident).join(', '))}<br>${escapeHtml(String(accident.severity || 'high').toUpperCase())}`);
+    marker.on('click', () => selectAccident(index));
+    accidentMarkers[index] = marker;
+    bounds.push([lat, lng]);
+  });
+
+  if(bounds.length){
+    accidentMap.fitBounds(bounds, { padding:[35,35], maxZoom:12 });
+  }
+}
+
+function seeAccidentOnMap(event, index){
+  event.stopPropagation();
+  const accident = allAccidents[index];
+  if(!accident || !hasMapCoordinates(accident)) return;
+  selectAccident(index);
+  initMap();
+  if(!accidentMap) return;
+  const lat = Number(accident.latitude);
+  const lng = Number(accident.longitude);
+  accidentMap.setView([lat, lng], 15);
+  if(accidentMarkers[index]) accidentMarkers[index].openPopup();
+  document.getElementById('allAccidentsMap').scrollIntoView({ behavior:'smooth', block:'center' });
+}
+
+function updateSummary(storage){
+  const total = allAccidents.length;
+  const active = allAccidents.filter(accident => accident.accident_detected).length;
+  const critical = allAccidents.filter(accident => ['critical','high'].includes(String(accident.severity || '').toLowerCase())).length;
+  document.getElementById('totalCount').textContent = total;
+  document.getElementById('activeCount').textContent = active;
+  document.getElementById('criticalCount').textContent = critical;
+  document.getElementById('latestId').textContent = allAccidents[0] ? `#${allAccidents[0].id || 'NA'}` : '--';
+  document.getElementById('sourceText').textContent = `${storage === 'supabase' ? 'Supabase' : 'SQLite'} database - ${total} records loaded`;
+}
+
+function sleep(ms){
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function reverseGeocodeAccident(accident){
+  if(!hasMapCoordinates(accident)) return;
+  const key = locationCacheKey(accident);
+  if(locationCache[key]){
+    accident.expected_location = locationCache[key];
+    return;
+  }
+
+  const [lat, lng] = coordinates(accident);
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+  const response = await fetch(url, {
+    headers:{ 'Accept':'application/json' }
+  });
+  if(!response.ok) throw new Error('OpenStreetMap location lookup failed');
+  const result = await response.json();
+  const name = result.display_name || fallbackLocation(accident);
+  accident.expected_location = name;
+  locationCache[key] = name;
+  localStorage.setItem('accidentLocationCache', JSON.stringify(locationCache));
+}
+
+async function loadExpectedLocations(){
+  const runId = ++geocodeRunId;
+  for(const accident of allAccidents){
+    if(runId !== geocodeRunId) return;
+    try{
+      await reverseGeocodeAccident(accident);
+      if(runId !== geocodeRunId) return;
+      renderRows();
+      renderAccidentMap();
+      await sleep(1000);
+    }catch(error){
+      accident.expected_location = fallbackLocation(accident);
+    }
+  }
+  if(runId !== geocodeRunId) return;
+  renderRows();
+  renderAccidentMap();
+  if(allAccidents.length) selectAccident(Math.min(selectedAccidentIndex, allAccidents.length - 1));
+}
+
+async function loadAccidents(){
+  const source = document.getElementById('sourceText');
+  source.textContent = 'Refreshing accident database...';
+  try{
+    const response = await fetch(`${accidentApiEndpoint}?limit=500`, { cache:'no-store' });
+    const result = await response.json();
+    if(!response.ok || !result.success) throw new Error(result.message || 'Failed to load accidents');
+    allAccidents = (result.accidents || []).filter(accident => !isDashboardDummyAccident(accident));
+    updateSummary(result.storage);
+    renderRows();
+    renderAccidentMap();
+    if(allAccidents.length) selectAccident(Math.min(selectedAccidentIndex, allAccidents.length - 1));
+    loadExpectedLocations();
+  }catch(error){
+    source.textContent = `Backend fetch failed - ${error.message}`;
+    document.getElementById('accidentRows').innerHTML = `<tr><td colspan="9" class="empty">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+document.getElementById('searchInput').addEventListener('input', renderRows);
+loadAccidents();
+setInterval(loadAccidents, 15000);
+</script>
+</body>
+</html>

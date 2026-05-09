@@ -1,0 +1,15 @@
+﻿.env
+*.log
+__pycache__/
+*.py[cod]
+
+# Local databases and generated exports
+*.db
+
+# Node / Next.js generated files
+nextJs/node_modules/
+nextJs/.next/
+nextJs/out/
+
+# Editor and temporary files
+tempCodeRunnerFile.*

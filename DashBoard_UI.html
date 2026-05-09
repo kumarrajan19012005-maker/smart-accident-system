@@ -1,0 +1,1153 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Accident Alert System — Live Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  --bg: #f0f4ff;
+  --surface: #ffffff;
+  --red: #ff3b3b;
+  --red-light: #fff0f0;
+  --orange: #ff8c42;
+  --orange-light: #fff5ee;
+  --green: #22c55e;
+  --green-light: #f0fdf4;
+  --blue: #3b82f6;
+  --blue-light: #eff6ff;
+  --text: #1a1f36;
+  --text2: #64748b;
+  --border: #e2e8f0;
+  --shadow: 0 4px 24px rgba(0,0,0,0.07);
+  --shadow-lg: 0 8px 40px rgba(0,0,0,0.14);
+  --sidebar: 230px;
+}
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { scroll-behavior:smooth; }
+body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text); display:flex; min-height:100vh; overflow-x:hidden; }
+
+/* SIDEBAR */
+.sidebar {
+  width:var(--sidebar); background:var(--surface);
+  border-right:1px solid var(--border);
+  position:fixed; top:0; left:0; bottom:0; z-index:200;
+  display:flex; flex-direction:column;
+  box-shadow:var(--shadow); transition:transform 0.3s ease;
+}
+.sidebar-logo { padding:24px 20px 18px; border-bottom:1px solid var(--border); }
+.logo-circle {
+  width:46px; height:46px; border-radius:13px;
+  background:linear-gradient(135deg,var(--red),var(--orange));
+  display:flex; align-items:center; justify-content:center;
+  color:white; font-family:'Syne',sans-serif; font-size:0.7rem; font-weight:800;
+  margin-bottom:9px; box-shadow:0 4px 14px rgba(255,59,59,0.35);
+  text-align:center; line-height:1.2; padding:4px;
+}
+.logo-text { font-family:'Syne',sans-serif; font-size:0.88rem; font-weight:800; }
+.logo-sub { font-size:0.7rem; color:var(--text2); margin-top:1px; }
+.sidebar-nav { flex:1; padding:14px 10px; overflow-y:auto; }
+.nav-section { font-size:0.62rem; letter-spacing:2px; text-transform:uppercase; color:var(--text2); padding:8px 12px 5px; font-weight:700; }
+.nav-item {
+  display:flex; align-items:center; gap:10px;
+  padding:10px 12px; border-radius:10px; cursor:pointer;
+  margin-bottom:2px; transition:all 0.2s; color:var(--text2);
+  font-size:0.84rem; font-weight:500; user-select:none;
+  -webkit-user-select:none; touch-action:manipulation;
+}
+.nav-item:hover,.nav-item:active { background:var(--bg); color:var(--text); transform:translateX(2px); }
+.nav-item.active { background:linear-gradient(135deg,#fff0f0,#fff5ee); color:var(--red); font-weight:700; }
+.nav-item.active .nav-icon { background:var(--red); color:white; }
+.nav-icon { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:0.95rem; background:var(--bg); flex-shrink:0; transition:all 0.2s; }
+.nav-badge { margin-left:auto; background:var(--red); color:white; font-size:0.62rem; font-weight:800; padding:2px 7px; border-radius:100px; animation:badgePulse 2s ease-in-out infinite; }
+@keyframes badgePulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.15)} }
+
+/* MAIN */
+.main { margin-left:var(--sidebar); flex:1; display:flex; flex-direction:column; }
+
+/* TOPBAR */
+.topbar {
+  background:var(--surface); border-bottom:1px solid var(--border);
+  padding:14px 28px; display:flex; align-items:center; justify-content:space-between;
+  position:sticky; top:0; z-index:100; box-shadow:0 1px 8px rgba(0,0,0,0.04);
+}
+.topbar-left h1 { font-family:'Syne',sans-serif; font-size:1.15rem; font-weight:800; }
+.topbar-left p { font-size:0.75rem; color:var(--text2); margin-top:1px; }
+.topbar-right { display:flex; align-items:center; gap:10px; }
+.search-box { display:flex; align-items:center; gap:8px; background:var(--bg); border:1.5px solid var(--border); border-radius:10px; padding:8px 14px; transition:border-color 0.2s; }
+.search-box:focus-within { border-color:var(--blue); }
+.search-box input { border:none; background:none; outline:none; font-family:'DM Sans',sans-serif; font-size:0.82rem; color:var(--text); width:160px; }
+.icon-btn { width:36px; height:36px; border-radius:9px; background:var(--bg); border:1.5px solid var(--border); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:0.95rem; position:relative; transition:all 0.2s; touch-action:manipulation; }
+.icon-btn:hover,.icon-btn:active { background:var(--red-light); border-color:var(--red); transform:scale(0.95); }
+.notif-dot { position:absolute; top:5px; right:5px; width:8px; height:8px; background:var(--red); border-radius:50%; border:2px solid white; animation:badgePulse 1.5s ease-in-out infinite; }
+.hamburger { display:none; width:36px; height:36px; border-radius:9px; background:var(--bg); border:1.5px solid var(--border); align-items:center; justify-content:center; cursor:pointer; font-size:1.1rem; touch-action:manipulation; }
+
+/* LIVE BAR */
+.live-bar { background:linear-gradient(135deg,#ff3b3b,#ff6b6b); padding:8px 28px; display:flex; align-items:center; gap:12px; }
+.live-dot { width:8px; height:8px; border-radius:50%; background:white; animation:livePulse 1s ease-in-out infinite; }
+@keyframes livePulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+.live-text { font-size:0.78rem; font-weight:700; color:white; letter-spacing:1px; }
+.live-status { margin-left:auto; font-size:0.75rem; color:rgba(255,255,255,0.85); }
+
+/* CONTENT */
+.content { padding:24px 28px; flex:1; }
+
+/* PHONE ALERT POPUP */
+.phone-alert {
+  position:fixed; top:80px; right:24px; z-index:999;
+  width:300px; background:var(--surface);
+  border-radius:20px; box-shadow:0 20px 60px rgba(0,0,0,0.2);
+  border:2px solid var(--red); overflow:hidden;
+  transform:translateX(400px); transition:transform 0.5s cubic-bezier(0.34,1.56,0.64,1);
+}
+.phone-alert.show { transform:translateX(0); }
+.alert-header {
+  background:linear-gradient(135deg,var(--red),#ff6b6b);
+  padding:14px 18px; display:flex; align-items:center; gap:10px;
+}
+.alert-phone-icon { font-size:1.5rem; animation:shake 0.5s ease-in-out infinite; }
+@keyframes shake { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-15deg)} 75%{transform:rotate(15deg)} }
+.alert-header-text { color:white; }
+.alert-header-text h3 { font-size:0.9rem; font-weight:800; }
+.alert-header-text p { font-size:0.72rem; opacity:0.9; }
+.alert-body { padding:14px 18px; }
+.alert-row { display:flex; gap:8px; margin-bottom:8px; align-items:flex-start; }
+.alert-label { font-size:0.7rem; color:var(--text2); font-weight:600; min-width:70px; }
+.alert-val { font-size:0.78rem; font-weight:700; color:var(--text); }
+.alert-val.red { color:var(--red); }
+.alert-val.green { color:var(--green); }
+.alert-btns { display:flex; gap:8px; margin-top:12px; }
+.alert-btn {
+  flex:1; padding:10px; border-radius:10px; border:none;
+  font-family:'DM Sans',sans-serif; font-size:0.78rem; font-weight:700;
+  cursor:pointer; transition:all 0.2s; touch-action:manipulation;
+}
+.alert-btn:active { transform:scale(0.96); }
+.alert-btn.primary { background:var(--red); color:white; }
+.alert-btn.secondary { background:var(--bg); color:var(--text2); border:1px solid var(--border); }
+.alert-close { position:absolute; top:10px; right:12px; color:white; cursor:pointer; font-size:1.1rem; touch-action:manipulation; }
+
+/* SENSOR PANEL */
+.sensor-panel {
+  background:var(--surface); border-radius:16px;
+  border:2px solid var(--border); padding:20px;
+  margin-bottom:20px; box-shadow:var(--shadow);
+}
+.sensor-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+.sensor-title { font-family:'Syne',sans-serif; font-size:0.95rem; font-weight:800; }
+.sensor-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+.sensor-card {
+  background:var(--bg); border-radius:12px; padding:14px;
+  border:2px solid transparent; text-align:center;
+  cursor:pointer; transition:all 0.3s; touch-action:manipulation;
+  user-select:none;
+}
+.sensor-card:hover,.sensor-card:active { transform:scale(0.97); }
+.sensor-card.triggered { border-color:var(--red); background:var(--red-light); animation:sensorAlert 0.5s ease; }
+.sensor-card.normal { border-color:var(--green); background:var(--green-light); }
+@keyframes sensorAlert { 0%,100%{transform:scale(1)} 50%{transform:scale(1.04)} }
+.sensor-icon { font-size:1.6rem; margin-bottom:6px; }
+.sensor-name { font-size:0.72rem; color:var(--text2); font-weight:600; margin-bottom:6px; }
+.sensor-val { font-size:1.1rem; font-weight:800; color:var(--text); font-family:'Syne',sans-serif; }
+.sensor-unit { font-size:0.65rem; color:var(--text2); }
+.sensor-status { display:inline-block; margin-top:6px; padding:2px 10px; border-radius:100px; font-size:0.65rem; font-weight:700; }
+.status-ok { background:var(--green-light); color:var(--green); }
+.status-alert { background:var(--red-light); color:var(--red); }
+.location-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:14px; }
+
+/* SIMULATE BTN */
+.simulate-btn {
+  padding:10px 24px; background:linear-gradient(135deg,var(--red),var(--orange));
+  color:white; border:none; border-radius:10px;
+  font-family:'DM Sans',sans-serif; font-size:0.85rem; font-weight:700;
+  cursor:pointer; transition:all 0.2s; touch-action:manipulation;
+  box-shadow:0 4px 14px rgba(255,59,59,0.3);
+}
+.simulate-btn:hover { transform:translateY(-2px); box-shadow:0 8px 24px rgba(255,59,59,0.4); }
+.simulate-btn:active { transform:scale(0.97); }
+
+/* STATS */
+.stats-row { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:20px; }
+.stat-card {
+  background:var(--surface); border-radius:14px; padding:18px;
+  box-shadow:var(--shadow); border:1.5px solid var(--border);
+  cursor:pointer; transition:all 0.25s; touch-action:manipulation; user-select:none;
+}
+.stat-card:hover { transform:translateY(-3px); box-shadow:var(--shadow-lg); }
+.stat-card:active { transform:scale(0.97); }
+.stat-icon { width:40px; height:40px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:1.15rem; margin-bottom:12px; }
+.stat-card.red .stat-icon { background:var(--red-light); }
+.stat-card.orange .stat-icon { background:var(--orange-light); }
+.stat-card.green .stat-icon { background:var(--green-light); }
+.stat-card.blue .stat-icon { background:var(--blue-light); }
+.stat-num { font-family:'Syne',sans-serif; font-size:1.9rem; font-weight:800; line-height:1; }
+.stat-card.red .stat-num { color:var(--red); }
+.stat-card.orange .stat-num { color:var(--orange); }
+.stat-card.green .stat-num { color:var(--green); }
+.stat-card.blue .stat-num { color:var(--blue); }
+.stat-label { font-size:0.77rem; color:var(--text2); margin-top:4px; font-weight:500; }
+.stat-change { font-size:0.7rem; font-weight:700; margin-top:8px; }
+.stat-change.up { color:var(--green); }
+.stat-change.down { color:var(--red); }
+
+/* GRID */
+.grid-2 { display:grid; grid-template-columns:1.4fr 1fr; gap:18px; margin-bottom:18px; }
+.card { background:var(--surface); border-radius:16px; padding:20px; box-shadow:var(--shadow); border:1.5px solid var(--border); }
+.card-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+.card-title { font-family:'Syne',sans-serif; font-size:0.92rem; font-weight:800; }
+.card-sub { font-size:0.72rem; color:var(--text2); margin-top:2px; }
+.view-all { font-size:0.72rem; color:var(--blue); font-weight:700; cursor:pointer; padding:5px 12px; border-radius:7px; background:var(--blue-light); transition:all 0.2s; touch-action:manipulation; border:none; font-family:'DM Sans',sans-serif; }
+.view-all:hover,.view-all:active { background:var(--blue); color:white; }
+
+/* MAP */
+.map-container { position:relative; border-radius:12px; overflow:hidden; height:360px; cursor:pointer; }
+#accidentMap { width:100%; height:100%; }
+.map-legend { position:absolute; bottom:12px; left:12px; background:white; border-radius:10px; padding:10px 13px; box-shadow:var(--shadow); font-size:0.7rem; pointer-events:none; }
+.legend-item { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
+.legend-item:last-child { margin-bottom:0; }
+.legend-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+.map-controls { position:absolute; top:12px; right:12px; display:flex; flex-direction:column; gap:4px; }
+.map-btn { width:32px; height:32px; background:white; border:1px solid var(--border); border-radius:8px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:0.95rem; box-shadow:var(--shadow); transition:all 0.2s; touch-action:manipulation; }
+.map-btn:hover,.map-btn:active { background:var(--red-light); transform:scale(0.95); }
+
+/* NOTIF LIST */
+.notif-list { display:flex; flex-direction:column; gap:8px; max-height:340px; overflow-y:auto; }
+.notif-item { display:flex; gap:10px; align-items:flex-start; padding:11px; border-radius:10px; border-left:3px solid transparent; transition:all 0.2s; cursor:pointer; touch-action:manipulation; }
+.notif-item:hover,.notif-item:active { transform:translateX(3px); }
+.notif-item.critical { border-left-color:var(--red); background:var(--red-light); }
+.notif-item.warning { border-left-color:var(--orange); background:var(--orange-light); }
+.notif-item.info { border-left-color:var(--blue); background:var(--blue-light); }
+.notif-item.new { animation:slideInRight 0.4s ease forwards; }
+@keyframes slideInRight { from{transform:translateX(30px);opacity:0} to{transform:translateX(0);opacity:1} }
+.notif-icon { font-size:1.1rem; flex-shrink:0; }
+.notif-title { font-size:0.8rem; font-weight:700; }
+.notif-desc { font-size:0.72rem; color:var(--text2); margin-top:2px; line-height:1.4; }
+.notif-time { font-size:0.65rem; color:var(--text2); margin-top:4px; }
+
+/* ACCIDENT TABLE */
+.acc-table { width:100%; border-collapse:collapse; }
+.acc-table th { text-align:left; font-size:0.68rem; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:0.5px; padding:0 10px 10px; border-bottom:1px solid var(--border); }
+.acc-table td { padding:11px 10px; font-size:0.8rem; border-bottom:1px solid var(--border); vertical-align:middle; }
+.acc-table tr:last-child td { border-bottom:none; }
+.acc-table tr { cursor:pointer; transition:background 0.2s; touch-action:manipulation; }
+.acc-table tr:hover td,.acc-table tr:active td { background:var(--bg); }
+.acc-table tr.new-row { animation:slideInRight 0.4s ease forwards; }
+.badge { display:inline-block; padding:3px 9px; border-radius:100px; font-size:0.68rem; font-weight:700; }
+.badge.high { background:var(--red-light); color:var(--red); }
+.badge.medium { background:var(--orange-light); color:var(--orange); }
+.badge.low { background:var(--green-light); color:var(--green); }
+.badge.active-b { background:#fef9c3; color:#b45309; }
+.badge.resolved { background:var(--green-light); color:var(--green); }
+.status-dot { width:7px; height:7px; border-radius:50%; display:inline-block; margin-right:5px; }
+
+/* TAB ROW - Monthly/Yearly only */
+.tab-row { display:flex; gap:3px; background:var(--bg); border-radius:9px; padding:3px; }
+.tab { padding:5px 14px; border-radius:7px; font-size:0.75rem; font-weight:700; cursor:pointer; transition:all 0.2s; color:var(--text2); touch-action:manipulation; }
+.tab.active { background:white; color:var(--red); box-shadow:var(--shadow); }
+
+@keyframes fadeInUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+.stat-card { animation:fadeInUp 0.5s ease both; }
+.stat-card:nth-child(1){animation-delay:0.05s}
+.stat-card:nth-child(2){animation-delay:0.1s}
+.stat-card:nth-child(3){animation-delay:0.15s}
+.stat-card:nth-child(4){animation-delay:0.2s}
+
+/* OVERLAY */
+.sidebar-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:150; }
+.sidebar-overlay.show { display:block; }
+
+@media(max-width:1100px){
+  .stats-row{grid-template-columns:repeat(2,1fr)}
+  .grid-2{grid-template-columns:1fr}
+  .sensor-grid{grid-template-columns:repeat(2,1fr)}
+  .location-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:768px){
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .hamburger{display:flex}
+  .content{padding:16px}
+  .topbar{padding:12px 16px}
+  .stats-row{grid-template-columns:repeat(2,1fr);gap:10px}
+  .grid-2{grid-template-columns:1fr}
+  .sensor-grid{grid-template-columns:repeat(2,1fr)}
+  .location-grid{grid-template-columns:1fr}
+  .search-box{display:none}
+  .phone-alert{width:calc(100vw - 32px); right:16px}
+  .live-bar{padding:7px 16px}
+}
+</style>
+</head>
+<body>
+
+<!-- PHONE ALERT POPUP -->
+<div class="phone-alert" id="phoneAlert">
+  <div class="alert-close" onclick="closeAlert()">✕</div>
+  <div class="alert-header">
+    <div class="alert-phone-icon">📳</div>
+    <div class="alert-header-text">
+      <h3>🚨 ACCIDENT DETECTED!</h3>
+      <p>ESP32 Sensor Alert — Immediate Action Required</p>
+    </div>
+  </div>
+  <div class="alert-body">
+    <div class="alert-row"><span class="alert-label">📍 Location:</span><span class="alert-val red" id="alertLocation">—</span></div>
+    <div class="alert-row"><span class="alert-label">🕐 Time:</span><span class="alert-val" id="alertTime">--:--</span></div>
+    <div class="alert-row"><span class="alert-label">📡 Sensor:</span><span class="alert-val red" id="alertSensor">MPU6050 — High Impact</span></div>
+    <div class="alert-row"><span class="alert-label">🌐 GPS:</span><span class="alert-val green" id="alertGPS">—</span></div>
+    <div class="alert-row"><span class="alert-label">📞 Status:</span><span class="alert-val red">Alert Sent to Dashboard</span></div>
+    <div class="alert-btns">
+      <button class="alert-btn primary" onclick="closeAlert()">✅ Acknowledge</button>
+      <button class="alert-btn secondary" onclick="closeAlert()">Dismiss</button>
+    </div>
+  </div>
+</div>
+
+<!-- SIDEBAR OVERLAY -->
+<div class="sidebar-overlay" id="overlay" onclick="closeSidebar()"></div>
+
+<!-- SIDEBAR -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-circle">AAS</div>
+    <div class="logo-text">Accident Alert</div>
+    <div class="logo-sub">Accident Alert System</div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-section">Main</div>
+    <div class="nav-item active" onclick="setActive(this)"><div class="nav-icon">📊</div>Overview</div>
+    <div class="nav-item" onclick="setActive(this)"><div class="nav-icon">🗺️</div>Live Map</div>
+    <div class="nav-item" onclick="window.location.href='Accident_History.html'"><div class="nav-icon">🚨</div>Accidents<span class="nav-badge" id="accBadge">5</span></div>
+    <div class="nav-item" onclick="setActive(this)"><div class="nav-icon">📡</div>Sensors</div>
+    <div class="nav-item" onclick="setActive(this)"><div class="nav-icon">⚙️</div>Settings</div>
+  </nav>
+</aside>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="hamburger" id="hamburger" onclick="toggleSidebar()">☰</div>
+      <div class="topbar-left">
+        <h1>Live Dashboard</h1>
+        <p id="topbarDate">Loading...</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="search-box"><span>🔍</span><input type="text" placeholder="Search location..."></div>
+      <div class="icon-btn" onclick="triggerAccident()">🔔<div class="notif-dot" id="notifDot"></div></div>
+    </div>
+  </div>
+
+  <!-- LIVE BAR -->
+  <div class="live-bar">
+    <div class="live-dot"></div>
+    <div class="live-text">LIVE MONITORING ACTIVE</div>
+    <div class="live-status">ESP32 · MPU6050 · GPS — All Systems Online ✅</div>
+  </div>
+
+  <div class="content">
+
+    <!-- SENSOR PANEL -->
+    <div class="sensor-panel">
+      <div class="sensor-header">
+        <div>
+          <div class="sensor-title">📡 Real-Time Sensor Data</div>
+          <div style="font-size:0.72rem;color:var(--text2);margin-top:2px">ESP32 + MPU6050 + Vibration + GPS · Click sensors to inspect · Press "Simulate" to trigger accident</div>
+        </div>
+        <button class="simulate-btn" id="simBtn" onclick="triggerAccident()">🚨 Simulate Accident</button>
+      </div>
+      <div class="sensor-grid">
+        <div class="sensor-card normal" id="sensorESP" onclick="inspectSensor('ESP32')">
+          <div class="sensor-icon">🔌</div>
+          <div class="sensor-name">ESP32 Controller</div>
+          <div class="sensor-val" id="espVal">Online</div>
+          <div class="sensor-unit">WiFi Connected</div>
+          <div class="sensor-status status-ok" id="espStatus">● NORMAL</div>
+        </div>
+        <div class="sensor-card normal" id="sensorMPU" onclick="inspectSensor('MPU6050')">
+          <div class="sensor-icon">📐</div>
+          <div class="sensor-name">MPU6050 Accel</div>
+          <div class="sensor-val"><span id="mpuVal">0.2</span> <span style="font-size:0.7rem">G</span></div>
+          <div class="sensor-unit">Acceleration</div>
+          <div class="sensor-status status-ok" id="mpuStatus">● NORMAL</div>
+        </div>
+        <div class="sensor-card normal" id="sensorVib" onclick="inspectSensor('Vibration')">
+          <div class="sensor-icon">📳</div>
+          <div class="sensor-name">Vibration Sensor</div>
+          <div class="sensor-val"><span id="vibVal">12</span> <span style="font-size:0.7rem">Hz</span></div>
+          <div class="sensor-unit">Frequency</div>
+          <div class="sensor-status status-ok" id="vibStatus">● NORMAL</div>
+        </div>
+        <div class="sensor-card normal" id="sensorGPS" onclick="inspectSensor('GPS')">
+          <div class="sensor-icon">🌐</div>
+          <div class="sensor-name">GPS Module</div>
+          <div class="sensor-val" id="gpsVal" style="font-size:0.85rem">18.501832°N</div>
+          <div class="sensor-unit" id="gpsLngVal">73.863591°E · Database</div>
+          <div class="sensor-status status-ok" id="gpsStatus">● LOCKED</div>
+        </div>
+      </div>
+      <div class="location-grid">
+        <div style="background:var(--blue-light);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:0.68rem;color:var(--text2);font-weight:700;text-transform:uppercase">Latest Database Latitude</div>
+          <div id="latestDbLat" style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:800;margin-top:4px">Loading...</div>
+        </div>
+        <div style="background:var(--green-light);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:0.68rem;color:var(--text2);font-weight:700;text-transform:uppercase">Latest Database Longitude</div>
+          <div id="latestDbLng" style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:800;margin-top:4px">Loading...</div>
+        </div>
+        <div style="background:var(--orange-light);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:0.68rem;color:var(--text2);font-weight:700;text-transform:uppercase">Database Record</div>
+          <div id="latestDbId" style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:800;margin-top:4px">Loading...</div>
+        </div>
+        <div style="background:var(--red-light);border:1px solid var(--border);border-radius:12px;padding:12px">
+          <div style="font-size:0.68rem;color:var(--text2);font-weight:700;text-transform:uppercase">Last Update</div>
+          <div id="latestDbTime" style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:800;margin-top:4px">Loading...</div>
+        </div>
+      </div>
+      <div id="latestDbSummary" style="margin-top:14px;background:white;border:1.5px solid var(--border);border-radius:12px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:0.68rem;color:var(--text2);font-weight:800;text-transform:uppercase;letter-spacing:0.5px">Latest Accident From Database</div>
+          <div id="latestDbLocation" style="font-family:'Syne',sans-serif;font-size:1rem;font-weight:800;margin-top:4px">Loading...</div>
+          <div id="latestDbDetails" style="font-size:0.76rem;color:var(--text2);margin-top:3px">Waiting for backend data...</div>
+        </div>
+        <button class="view-all" onclick="showLatestAccidentDetails()">Details</button>
+      </div>
+    </div>
+
+    <!-- STAT CARDS -->
+    <div class="stats-row">
+      <div class="stat-card red" onclick="pulse(this)">
+        <div class="stat-icon">🚨</div>
+        <div class="stat-num"><span id="cnt1">247</span></div>
+        <div class="stat-label">Total Accidents</div>
+        <div class="stat-change down">▲ 12% vs last year</div>
+      </div>
+      <div class="stat-card orange" onclick="pulse(this)">
+        <div class="stat-icon">🤕</div>
+        <div class="stat-num"><span id="cnt2">389</span></div>
+        <div class="stat-label">Total Injured</div>
+        <div class="stat-change down">▲ 8% increase</div>
+      </div>
+      <div class="stat-card green" onclick="pulse(this)">
+        <div class="stat-icon">✅</div>
+        <div class="stat-num"><span id="cnt3">182</span></div>
+        <div class="stat-label">Cases Resolved</div>
+        <div class="stat-change up">▲ 23% resolved</div>
+      </div>
+      <div class="stat-card blue" onclick="pulse(this)">
+        <div class="stat-icon">📍</div>
+        <div class="stat-num"><span id="cnt4">18</span></div>
+        <div class="stat-label">High-Risk Zones</div>
+        <div class="stat-change down">⚠ 3 critical zones</div>
+      </div>
+    </div>
+
+    <!-- LIVE MAP + ALERTS -->
+    <div class="grid-2">
+
+      <!-- LIVE MAP - Fully Touchable/Clickable -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">🗺️ Live Accident Map</div>
+            <div class="card-sub">Tap any pin for accident details</div>
+          </div>
+          <button class="view-all" onclick="openGoogleMaps()">Open Maps</button>
+        </div>
+        <div class="map-container" id="mapContainer">
+          <svg id="livemap" width="100%" height="100%" viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg" style="background:linear-gradient(135deg,#dde8d5,#c8d8c0)">
+            <rect width="600" height="360" fill="#dde8d5"/>
+            <!-- Roads -->
+            <line x1="0" y1="180" x2="600" y2="180" stroke="#fff" stroke-width="6" opacity="0.9"/>
+            <line x1="300" y1="0" x2="300" y2="360" stroke="#fff" stroke-width="6" opacity="0.9"/>
+            <line x1="0" y1="90" x2="600" y2="270" stroke="#fff" stroke-width="3.5" opacity="0.7"/>
+            <line x1="0" y1="270" x2="600" y2="90" stroke="#fff" stroke-width="3.5" opacity="0.7"/>
+            <line x1="150" y1="0" x2="150" y2="360" stroke="#fff" stroke-width="2" opacity="0.45"/>
+            <line x1="450" y1="0" x2="450" y2="360" stroke="#fff" stroke-width="2" opacity="0.45"/>
+            <line x1="0" y1="90" x2="600" y2="90" stroke="#fff" stroke-width="2" opacity="0.45"/>
+            <line x1="0" y1="270" x2="600" y2="270" stroke="#fff" stroke-width="2" opacity="0.45"/>
+            <text x="310" y="175" fill="#64748b" font-size="7.5" font-family="DM Sans">NH-4 Highway</text>
+
+            <!-- Pulse rings -->
+            <circle cx="300" cy="180" r="18" fill="#ff3b3b" opacity="0.08">
+              <animate attributeName="r" values="14;30;14" dur="2s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.12;0;0.12" dur="2s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- NEW ACCIDENT PIN (hidden initially) -->
+            <g id="newPin" opacity="0">
+              <circle cx="220" cy="130" r="22" fill="#ff3b3b" opacity="0.15">
+                <animate attributeName="r" values="14;28;14" dur="1.5s" repeatCount="indefinite"/>
+                <animate attributeName="opacity" values="0.2;0;0.2" dur="1.5s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="220" cy="130" r="12" fill="#ff3b3b" stroke="white" stroke-width="2.5"/>
+              <text x="220" y="134" text-anchor="middle" fill="white" font-size="7" font-weight="bold" font-family="DM Sans">NEW</text>
+              <rect x="168" y="108" width="52" height="15" rx="4" fill="white" stroke="#ff3b3b" stroke-width="1.5"/>
+              <text x="194" y="119" text-anchor="middle" fill="#ff3b3b" font-size="6.5" font-weight="bold" font-family="DM Sans">🚨 LIVE</text>
+            </g>
+
+            <!-- Clickable Pins -->
+            <g onclick="showPinInfo('Zone A — Junction','47 accidents detected','High-risk zone. Emergency alerts sent.')" style="cursor:pointer">
+              <circle cx="300" cy="180" r="22" fill="#ff3b3b" opacity="0.15"/>
+              <circle cx="300" cy="180" r="14" fill="#ff3b3b" stroke="white" stroke-width="2.5"/>
+              <text x="300" y="184" text-anchor="middle" fill="white" font-size="8" font-weight="bold" font-family="DM Sans">47</text>
+              <text x="300" y="207" text-anchor="middle" fill="#1a1f36" font-size="7.5" font-weight="bold" font-family="DM Sans">Zone A</text>
+            </g>
+            <g onclick="showPinInfo('Zone B — Circle','31 accidents detected','Medium-risk zone. GPS alerts active.')" style="cursor:pointer">
+              <circle cx="450" cy="180" r="16" fill="#ff3b3b" opacity="0.15"/>
+              <circle cx="450" cy="180" r="11" fill="#ff3b3b" stroke="white" stroke-width="2"/>
+              <text x="450" y="184" text-anchor="middle" fill="white" font-size="7" font-weight="bold" font-family="DM Sans">31</text>
+              <text x="450" y="202" text-anchor="middle" fill="#1a1f36" font-size="7" font-weight="bold" font-family="DM Sans">Zone B</text>
+            </g>
+            <g onclick="showPinInfo('Zone C — Bridge','28 accidents detected','Sensor triggered 3 times today.')" style="cursor:pointer">
+              <circle cx="150" cy="90" r="14" fill="#ff3b3b" opacity="0.15"/>
+              <circle cx="150" cy="90" r="10" fill="#ff3b3b" stroke="white" stroke-width="2"/>
+              <text x="150" y="94" text-anchor="middle" fill="white" font-size="7" font-weight="bold" font-family="DM Sans">28</text>
+              <text x="150" y="112" text-anchor="middle" fill="#1a1f36" font-size="7" font-weight="bold" font-family="DM Sans">Zone C</text>
+            </g>
+            <g onclick="showPinInfo('Zone D','19 accidents detected','Moderate risk. Under monitoring.')" style="cursor:pointer">
+              <circle cx="150" cy="180" r="10" fill="#ff8c42" stroke="white" stroke-width="2"/>
+              <text x="150" y="184" text-anchor="middle" fill="white" font-size="7" font-weight="bold" font-family="DM Sans">19</text>
+              <text x="150" y="200" text-anchor="middle" fill="#1a1f36" font-size="7" font-family="DM Sans">Zone D</text>
+            </g>
+            <g onclick="showPinInfo('Zone E — Ghat','15 accidents detected','Slippery road. MPU6050 alert zone.')" style="cursor:pointer">
+              <circle cx="300" cy="270" r="9" fill="#ff8c42" stroke="white" stroke-width="2"/>
+              <text x="300" y="274" text-anchor="middle" fill="white" font-size="7" font-weight="bold" font-family="DM Sans">15</text>
+              <text x="300" y="292" text-anchor="middle" fill="#1a1f36" font-size="7" font-family="DM Sans">Zone E</text>
+            </g>
+            <g onclick="showPinInfo('Zone F','4 accidents detected','Low risk zone. Sensors active.')" style="cursor:pointer">
+              <circle cx="80" cy="270" r="8" fill="#22c55e" stroke="white" stroke-width="2"/>
+              <text x="80" y="274" text-anchor="middle" fill="white" font-size="6" font-weight="bold" font-family="DM Sans">4</text>
+              <text x="80" y="292" text-anchor="middle" fill="#1a1f36" font-size="7" font-family="DM Sans">Zone F</text>
+            </g>
+          </svg>
+
+          <div class="map-legend">
+            <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div><span>High Risk (30+)</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div><span>Medium (10–29)</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div><span>Safe (&lt;10)</span></div>
+          </div>
+          <div class="map-controls">
+            <div class="map-btn" onclick="zoomMap(1.2)">+</div>
+            <div class="map-btn" onclick="zoomMap(0.8)">−</div>
+            <div class="map-btn" onclick="openGoogleMaps()">📍</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE ALERTS -->
+      <div class="card">
+        <div class="card-header">
+          <div><div class="card-title">🔔 Live Alerts</div><div class="card-sub">Real-time sensor notifications</div></div>
+          <button class="view-all" onclick="clearAlerts()">Clear All</button>
+        </div>
+        <div class="notif-list" id="notifList">
+          <div class="notif-item warning" onclick="this.remove()">
+            <div class="notif-icon">⚠️</div>
+            <div><div class="notif-title">High Vibration Detected — Zone B</div><div class="notif-desc">Vibration sensor triggered. GPS coordinates captured.</div><div class="notif-time">⏱ 12 min ago</div></div>
+          </div>
+          <div class="notif-item critical" onclick="this.remove()">
+            <div class="notif-icon">🏥</div>
+            <div><div class="notif-title">Injury Alert — Zone C</div><div class="notif-desc">MPU6050 high impact. Emergency alert sent.</div><div class="notif-time">⏱ 28 min ago</div></div>
+          </div>
+          <div class="notif-item info" onclick="this.remove()">
+            <div class="notif-icon">📍</div>
+            <div><div class="notif-title">GPS Alert — Zone E</div><div class="notif-desc">Accident detected. Location locked by GPS module.</div><div class="notif-time">⏱ 1 hr ago</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MONTHLY CHART + ACCIDENT TABLE -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div><div class="card-title">📈 Monthly Accident Overview</div><div class="card-sub">Injured vs Deaths</div></div>
+          <div class="tab-row">
+            <div class="tab active" onclick="switchTab(this)">Monthly</div>
+            <div class="tab" onclick="switchTab(this)">Yearly</div>
+          </div>
+        </div>
+        <canvas id="accidentChart" height="190"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div><div class="card-title">🚗 Recent Accident Reports</div><div class="card-sub" id="accSource">Fetching backend database data...</div></div>
+          <button class="view-all" onclick="window.location.href='Accident_History.html'">View All</button>
+        </div>
+        <table class="acc-table">
+          <thead><tr><th>#</th><th>Location</th><th>Latitude</th><th>Longitude</th><th>Time</th><th>Severity</th><th>Status</th></tr></thead>
+          <tbody id="accTableBody">
+            <tr onclick="showPinInfo('Zone A Junction','Critical accident — 2 vehicles','Ambulance dispatched. Road partially blocked.')">
+              <td><b>001</b></td><td>Zone A</td><td>18.501832</td><td>73.863591</td><td>08:32 AM</td>
+              <td><span class="badge high">Critical</span></td>
+              <td><span class="status-dot" style="background:var(--orange)"></span><span class="badge active-b">Active</span></td>
+            </tr>
+            <tr onclick="showPinInfo('Zone B Circle','High severity accident','All units responded. Case resolved.')">
+              <td><b>002</b></td><td>Zone B</td><td>18.508934</td><td>73.926026</td><td>10:15 AM</td>
+              <td><span class="badge high">High</span></td>
+              <td><span class="status-dot" style="background:var(--green)"></span><span class="badge resolved">Resolved</span></td>
+            </tr>
+            <tr onclick="showPinInfo('Zone C Bridge','Medium accident — 1 vehicle','Minor injuries. Sensor alert logged.')">
+              <td><b>003</b></td><td>Zone C</td><td>18.507391</td><td>73.807652</td><td>11:47 AM</td>
+              <td><span class="badge medium">Medium</span></td>
+              <td><span class="status-dot" style="background:var(--green)"></span><span class="badge resolved">Resolved</span></td>
+            </tr>
+            <tr onclick="showPinInfo('Zone D','Low severity — minor collision','No injuries. GPS logged.')">
+              <td><b>004</b></td><td>Zone D</td><td>18.530822</td><td>73.847465</td><td>01:20 PM</td>
+              <td><span class="badge low">Low</span></td>
+              <td><span class="status-dot" style="background:var(--green)"></span><span class="badge resolved">Resolved</span></td>
+            </tr>
+            <tr onclick="showPinInfo('Zone E Ghat','Medium accident on slope','Vibration + MPU6050 triggered.')">
+              <td><b>005</b></td><td>Zone E</td><td>18.452845</td><td>73.862710</td><td>03:05 PM</td>
+              <td><span class="badge medium">Medium</span></td>
+              <td><span class="status-dot" style="background:var(--orange)"></span><span class="badge active-b">Active</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div><!-- end content -->
+</div><!-- end main -->
+
+<script>
+// ── SIDEBAR ──────────────────────────────────────────────
+function toggleSidebar(){
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('overlay').classList.toggle('show');
+}
+function closeSidebar(){
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('overlay').classList.remove('show');
+}
+function setActive(el){
+  document.querySelectorAll('.nav-item').forEach(i=>i.classList.remove('active'));
+  el.classList.add('active');
+  closeSidebar();
+}
+function switchTab(el){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+}
+
+// ── PIN INFO ─────────────────────────────────────────────
+function showPinInfo(title, sub, extra){
+  alert(`📍 ${title}\n\n📊 ${sub}\n\n⚠️ ${extra}`);
+}
+
+// ── PULSE ────────────────────────────────────────────────
+function pulse(el){
+  el.style.transform='scale(0.96)';
+  setTimeout(()=>el.style.transform='',150);
+}
+
+// ── MAP ZOOM ─────────────────────────────────────────────
+let mapScale = 1;
+function getAccidentApiEndpoint(){
+  const host = window.location.hostname || '127.0.0.1';
+  if(window.location.protocol.startsWith('http') && window.location.port === '8000'){
+    return `${window.location.origin}/api/accidents`;
+  }
+  return `http://${host}:8000/api/accidents`;
+}
+const accidentApiEndpoint = getAccidentApiEndpoint();
+const accidentPollMs = 10000;
+let accidentMap = null;
+let accidentMarkers = [];
+let latestLocationMarker = null;
+let latestAccidentReports = [];
+let knownAccidentIds = new Set();
+let accidentFeedPrimed = false;
+function zoomMap(factor){
+  if(accidentMap){
+    accidentMap.setZoom(accidentMap.getZoom() + (factor > 1 ? 1 : -1));
+    return;
+  }
+  mapScale = Math.min(Math.max(mapScale * factor, 0.6), 3);
+  const liveMap = document.getElementById('livemap');
+  if(liveMap){
+    liveMap.style.transform = `scale(${mapScale})`;
+    liveMap.style.transformOrigin = 'center center';
+  }
+}
+
+// ── OPEN GOOGLE MAPS ─────────────────────────────────────
+function openGoogleMaps(){
+  const latest = latestAccidentReports[0];
+  const query = latest ? `${latest.latitude},${latest.longitude}` : '18.5167,73.8562';
+  window.open(`https://maps.google.com/?q=${query}`,'_blank');
+}
+
+function ensureAccidentMap(){
+  const container = document.getElementById('mapContainer');
+  if(!container || accidentMap) return;
+  if(typeof L === 'undefined'){
+    container.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--text2);background:var(--blue-light)">Map library is still loading. Latitude and longitude are shown above from the database.</div>';
+    return;
+  }
+  container.innerHTML = `<div id="accidentMap"></div><div class="map-legend"><div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div><span>Critical / High</span></div><div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div><span>Medium</span></div><div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div><span>Low / Resolved</span></div></div><div class="map-controls"><div class="map-btn" onclick="zoomMap(1.2)">+</div><div class="map-btn" onclick="zoomMap(0.8)">−</div><div class="map-btn" onclick="openGoogleMaps()">📍</div></div>`;
+  accidentMap = L.map('accidentMap', { zoomControl:false }).setView([20.5937, 78.9629], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'&copy; OpenStreetMap contributors' }).addTo(accidentMap);
+}
+
+function getLatestGpsReport(accidents){
+  return (accidents || []).find(accident => {
+    const lat = Number(accident.latitude);
+    const lng = Number(accident.longitude);
+    return Number.isFinite(lat) && Number.isFinite(lng);
+  });
+}
+
+function escapeHtml(value){
+  return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function formatReportTime(value){
+  if(!value) return 'Unknown';
+  const date = new Date(value);
+  if(Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+function severityBadgeClass(severity){
+  const normalized = String(severity || 'high').toLowerCase();
+  if(normalized === 'low') return 'low';
+  if(normalized === 'medium') return 'medium';
+  return 'high';
+}
+
+function buildAccidentExtra(accident){
+  const rawSensorData = typeof accident.raw_sensor_data === 'string' ? accident.raw_sensor_data : JSON.stringify(accident.raw_sensor_data || {});
+  return `Device: ${accident.device_id || 'unknown'}\nLatitude: ${Number(accident.latitude).toFixed(6)}\nLongitude: ${Number(accident.longitude).toFixed(6)}\nSensor Time: ${formatReportTime(accident.sensor_time || accident.created_at)}\nRaw Sensor Data: ${rawSensorData || 'NA'}`;
+}
+
+function getAccidentKey(accident){
+  return String(accident.id || `${accident.device_id || 'device'}-${accident.sensor_time || accident.created_at || accident.latitude}-${accident.longitude}`);
+}
+
+function getSensorDetails(accident){
+  if(accident.sensor_details) return accident.sensor_details;
+  const raw = accident.raw_sensor_data;
+  if(typeof raw === 'string' && raw.trim()) return raw;
+  if(raw && typeof raw === 'object') return JSON.stringify(raw);
+  return 'MPU6050 / vibration alert';
+}
+
+function showAccidentAlert(accident, sourceLabel='Database'){
+  const lat = Number(accident.latitude);
+  const lng = Number(accident.longitude);
+  const location = accident.location_text || accident.location_name || formatCoordinates(accident);
+  const timeValue = accident.sensor_time || accident.accident_time || accident.created_at;
+  const gpsText = accident.gps_text || (Number.isFinite(lat) && Number.isFinite(lng) ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : 'GPS not available');
+
+  const alertLocation = document.getElementById('alertLocation');
+  const alertTime = document.getElementById('alertTime');
+  const alertSensor = document.getElementById('alertSensor');
+  const alertGPS = document.getElementById('alertGPS');
+  const phoneAlert = document.getElementById('phoneAlert');
+  if(alertLocation) alertLocation.textContent = location;
+  if(alertTime) alertTime.textContent = formatReportTime(timeValue);
+  if(alertSensor) alertSensor.textContent = getSensorDetails(accident);
+  if(alertGPS) alertGPS.textContent = gpsText;
+  if(phoneAlert) phoneAlert.classList.add('show');
+
+  flashSensors({
+    name: location,
+    latitude: accident.latitude,
+    longitude: accident.longitude,
+    gps: gpsText,
+    sensor: getSensorDetails(accident)
+  });
+  addNotificationFromAccident(accident, sourceLabel);
+}
+
+function announceNewDatabaseAccidents(accidents){
+  const currentIds = new Set((accidents || []).map(getAccidentKey));
+  if(!accidentFeedPrimed){
+    knownAccidentIds = currentIds;
+    accidentFeedPrimed = true;
+    return;
+  }
+
+  const newAccidents = (accidents || []).filter(accident => !knownAccidentIds.has(getAccidentKey(accident)));
+  knownAccidentIds = currentIds;
+  if(newAccidents.length){
+    showAccidentAlert(newAccidents[0], 'Database');
+    accidentCount = Math.max(accidentCount + newAccidents.length, latestAccidentReports.length);
+    const badge = document.getElementById('accBadge');
+    if(badge) badge.textContent = accidentCount;
+  }
+}
+
+function formatCoordinates(accident){
+  const lat = Number(accident.latitude);
+  const lng = Number(accident.longitude);
+  if(!Number.isFinite(lat) || !Number.isFinite(lng)) return 'Not available';
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+}
+
+function updateDatabaseUi(accidents, storage){
+  const storageMode = storage || 'database';
+  const source = document.getElementById('accSource');
+  if(source){
+    const label = storageMode === 'supabase' ? 'Supabase database' : 'SQLite database';
+    source.textContent = `${label} · ${accidents.length} records · Latitude/longitude loaded from backend`;
+  }
+
+  const latestWithGps = getLatestGpsReport(accidents);
+
+  if(!latestWithGps){
+    ['latestDbLat','latestDbLng','latestDbId','latestDbTime','latestDbLocation','latestDbDetails'].forEach(id => {
+      const element = document.getElementById(id);
+      if(element) element.textContent = 'No data';
+    });
+    return;
+  }
+
+  const lat = Number(latestWithGps.latitude);
+  const lng = Number(latestWithGps.longitude);
+  const gpsVal = document.getElementById('gpsVal');
+  const gpsLngVal = document.getElementById('gpsLngVal');
+  const latestDbLat = document.getElementById('latestDbLat');
+  const latestDbLng = document.getElementById('latestDbLng');
+  const latestDbId = document.getElementById('latestDbId');
+  const latestDbTime = document.getElementById('latestDbTime');
+  const latestDbLocation = document.getElementById('latestDbLocation');
+  const latestDbDetails = document.getElementById('latestDbDetails');
+  if(gpsVal) gpsVal.textContent = `${lat.toFixed(6)}°N`;
+  if(gpsLngVal) gpsLngVal.textContent = `${lng.toFixed(6)}°E · Database`;
+  if(latestDbLat) latestDbLat.textContent = lat.toFixed(6);
+  if(latestDbLng) latestDbLng.textContent = lng.toFixed(6);
+  if(latestDbId) latestDbId.textContent = `#${latestWithGps.id || 'NA'}`;
+  if(latestDbTime) latestDbTime.textContent = formatReportTime(latestWithGps.sensor_time || latestWithGps.accident_time || latestWithGps.created_at);
+  if(latestDbLocation) latestDbLocation.textContent = latestWithGps.location_text || latestWithGps.location_name || formatCoordinates(latestWithGps);
+  if(latestDbDetails) latestDbDetails.textContent = `Severity: ${String(latestWithGps.severity || 'high').toUpperCase()} - Device: ${latestWithGps.device_id || 'unknown'} - GPS: ${formatCoordinates(latestWithGps)}`;
+}
+
+function showAccidentDetails(accident){
+  const title = accident.location_text || accident.location_name || 'Accident';
+  const severityLabel = String(accident.severity || 'high').toUpperCase();
+  showPinInfo(title, `${severityLabel} severity report`, buildAccidentExtra(accident));
+}
+
+function showLatestAccidentDetails(){
+  const latest = getLatestGpsReport(latestAccidentReports);
+  if(latest) showAccidentDetails(latest);
+}
+
+function renderAccidentReports(accidents){
+  latestAccidentReports = accidents || [];
+  const tbody = document.getElementById('accTableBody');
+  if(tbody){
+    if(!latestAccidentReports.length){
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text2)">No accident reports found in the database.</td></tr>';
+    } else {
+      tbody.innerHTML = latestAccidentReports.map((accident, index) => {
+        const severity = String(accident.severity || 'high');
+        const location = escapeHtml(accident.location_text || accident.location_name || 'Unknown');
+        const lat = Number(accident.latitude);
+        const lng = Number(accident.longitude);
+        const latitude = Number.isFinite(lat) ? lat.toFixed(6) : 'Not available';
+        const longitude = Number.isFinite(lng) ? lng.toFixed(6) : 'Not available';
+        const statusClass = accident.accident_detected ? 'active-b' : 'resolved';
+        const statusDot = accident.accident_detected ? 'var(--orange)' : 'var(--green)';
+        const statusText = accident.accident_detected ? 'Active' : 'Resolved';
+        return `<tr onclick="showAccidentDetails(latestAccidentReports[${index}])"><td><b>${String(index + 1).padStart(3,'0')}</b></td><td>${location}</td><td>${escapeHtml(latitude)}</td><td>${escapeHtml(longitude)}</td><td>${escapeHtml(formatReportTime(accident.sensor_time || accident.accident_time || accident.created_at))}</td><td><span class="badge ${severityBadgeClass(severity)}">${escapeHtml(severity.charAt(0).toUpperCase() + severity.slice(1))}</span></td><td><span class="status-dot" style="background:${statusDot}"></span><span class="badge ${statusClass}">${statusText}</span></td></tr>`;
+      }).join('');
+    }
+  }
+
+  ensureAccidentMap();
+  if(accidentMap){
+    accidentMarkers.forEach(marker => accidentMap.removeLayer(marker));
+    accidentMarkers = [];
+    if(latestLocationMarker){
+      accidentMap.removeLayer(latestLocationMarker);
+      latestLocationMarker = null;
+    }
+    const bounds = [];
+    latestAccidentReports.forEach((accident, index) => {
+      const lat = Number(accident.latitude);
+      const lng = Number(accident.longitude);
+      if(!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      const severity = String(accident.severity || 'high').toLowerCase();
+      const color = severity === 'low' ? '#22c55e' : severity === 'medium' ? '#ff8c42' : '#ff3b3b';
+      const marker = L.circleMarker([lat, lng], { radius:8, color, weight:2, fillColor:color, fillOpacity:0.85 }).addTo(accidentMap);
+      marker.bindPopup(`<b>${escapeHtml(accident.location_text || accident.location_name || 'Accident')}</b><br>${escapeHtml(formatCoordinates(accident))}<br>${escapeHtml(formatReportTime(accident.sensor_time || accident.created_at))}<br>${escapeHtml(String(accident.severity || 'high').toUpperCase())}`);
+      marker.on('click', ()=>showAccidentDetails(latestAccidentReports[index]));
+      accidentMarkers.push(marker);
+      bounds.push([lat, lng]);
+    });
+    const latest = getLatestGpsReport(latestAccidentReports);
+    if(latest){
+      const lat = Number(latest.latitude);
+      const lng = Number(latest.longitude);
+      latestLocationMarker = L.marker([lat, lng], { title:'Latest database location' }).addTo(accidentMap);
+      latestLocationMarker.bindPopup(`<b>Latest Database Location</b><br>${escapeHtml(formatCoordinates(latest))}<br>${escapeHtml(latest.location_text || latest.location_name || 'Current accident location')}`);
+      bounds.push([lat, lng]);
+    }
+    if(bounds.length) accidentMap.fitBounds(bounds, { padding:[30,30], maxZoom:15 });
+  }
+}
+
+async function loadRecentAccidentReports(options = {}){
+  const announceNew = options.announceNew !== false;
+  try{
+    const response = await fetch(`${accidentApiEndpoint}?limit=25`, { cache:'no-store' });
+    const result = await response.json();
+    if(!response.ok || !result.success) throw new Error(result.message || 'Failed to load accident reports');
+    const accidents = result.accidents || [];
+    updateDatabaseUi(accidents, result.storage);
+    renderAccidentReports(accidents);
+    if(announceNew){
+      announceNewDatabaseAccidents(accidents);
+    } else {
+      knownAccidentIds = new Set(accidents.map(getAccidentKey));
+      accidentFeedPrimed = true;
+    }
+  }catch(error){
+    console.error('Accident feed load failed:', error);
+    const source = document.getElementById('accSource');
+    if(source) source.textContent = `Backend fetch failed · ${error.message}`;
+  }
+}
+
+// ── SIMULATE ACCIDENT ────────────────────────────────────
+let accidentCount = 5;
+let simulating = false;
+
+const locations = [
+  {name:'Zone A — Swargate Junction', latitude:18.501832, longitude:73.863591, gps:'18.501832°N 73.863591°E', sensor:'MPU6050 — High Impact (8.4G)'},
+  {name:'Zone B — Hadapsar Circle',   latitude:18.508934, longitude:73.926026, gps:'18.508934°N 73.926026°E', sensor:'Vibration Sensor + MPU6050'},
+  {name:'Zone C — Kothrud Bridge',    latitude:18.507391, longitude:73.807652, gps:'18.507391°N 73.807652°E', sensor:'MPU6050 — Sudden Jerk (6.2G)'},
+  {name:'Zone D — Shivajinagar Road', latitude:18.530822, longitude:73.847465, gps:'18.530822°N 73.847465°E', sensor:'Vibration High Frequency'},
+  {name:'Zone E — Katraj Ghat',       latitude:18.452845, longitude:73.862710, gps:'18.452845°N 73.862710°E', sensor:'MPU6050 — Roll Detected'},
+];
+
+function triggerAccident(){
+  if(simulating) return;
+  simulating = true;
+  const loc = locations[Math.floor(Math.random()*locations.length)];
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+
+  flashSensors(loc);
+
+  setTimeout(()=>{
+    document.getElementById('alertLocation').textContent = loc.name;
+    document.getElementById('alertTime').textContent = timeStr;
+    document.getElementById('alertSensor').textContent = loc.sensor;
+    document.getElementById('alertGPS').textContent = loc.gps;
+    document.getElementById('phoneAlert').classList.add('show');
+  }, 800);
+
+  setTimeout(()=>{ addNotification(loc.name, timeStr); }, 1200);
+  setTimeout(()=>{ addTableRow(loc, timeStr); }, 1500);
+  saveSimulatedAccident(loc, now);
+
+  const newPin = document.getElementById('newPin');
+  if(newPin) newPin.setAttribute('opacity','1');
+  accidentCount++;
+  document.getElementById('accBadge').textContent = accidentCount;
+
+  setTimeout(()=>{ simulating = false; }, 4000);
+}
+
+async function saveSimulatedAccident(loc, timestamp){
+  const payload = {
+    device_id:'dashboard-simulator',
+    accident_detected:true,
+    severity:'critical',
+    latitude:loc.latitude,
+    longitude:loc.longitude,
+    location_text:loc.name,
+    gps_text:loc.gps,
+    sensor_details:loc.sensor,
+    sensor_time:timestamp.toISOString(),
+    raw_sensor_data:{
+      source:'dashboard_simulation',
+      mpu_g:8.4,
+      vibration_hz:340,
+      gps_fix_available:true
+    }
+  };
+
+  try{
+    const response = await fetch(accidentApiEndpoint, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if(!response.ok || !result.success) throw new Error(result.message || 'Failed to save simulated accident');
+    loadRecentAccidentReports({announceNew:false});
+  }catch(error){
+    console.error('Simulated accident save failed:', error);
+  }
+}
+
+function flashSensors(loc){
+  const sensors = [
+    {id:'sensorMPU', valId:'mpuVal', statusId:'mpuStatus', val:'8.4', unit:'G — IMPACT!'},
+    {id:'sensorVib', valId:'vibVal', statusId:'vibStatus', val:'340', unit:'Hz — ALERT!'},
+    {id:'sensorESP', valId:'espVal', statusId:'espStatus', val:'ALERT', unit:'Sending...'},
+    {id:'sensorGPS', valId:'gpsVal', statusId:'gpsStatus', val:'LOCKED', unit:'Location Sent!'},
+  ];
+  sensors.forEach((s,i)=>{
+    setTimeout(()=>{
+      document.getElementById(s.id).classList.remove('normal');
+      document.getElementById(s.id).classList.add('triggered');
+      if(document.getElementById(s.valId)) document.getElementById(s.valId).textContent = s.val;
+      document.getElementById(s.statusId).className = 'sensor-status status-alert';
+      document.getElementById(s.statusId).textContent = '● ALERT!';
+    }, i*200);
+  });
+  setTimeout(()=>{
+    ['sensorMPU','sensorVib','sensorESP','sensorGPS'].forEach(id=>{
+      document.getElementById(id).className='sensor-card normal';
+    });
+    document.getElementById('mpuVal').textContent='0.2';
+    document.getElementById('vibVal').textContent='12';
+    document.getElementById('espVal').textContent='Online';
+    document.getElementById('mpuStatus').textContent='● NORMAL'; document.getElementById('mpuStatus').className='sensor-status status-ok';
+    document.getElementById('vibStatus').textContent='● NORMAL'; document.getElementById('vibStatus').className='sensor-status status-ok';
+    document.getElementById('espStatus').textContent='● NORMAL'; document.getElementById('espStatus').className='sensor-status status-ok';
+    document.getElementById('gpsStatus').textContent='● LOCKED'; document.getElementById('gpsStatus').className='sensor-status status-ok';
+    const livePin = document.getElementById('newPin');
+    if(livePin) livePin.setAttribute('opacity','0');
+  }, 5000);
+}
+
+function addNotification(location, time){
+  const list = document.getElementById('notifList');
+  const item = document.createElement('div');
+  item.className = 'notif-item critical new';
+  item.innerHTML = `<div class="notif-icon">🚨</div><div><div class="notif-title">LIVE: Accident Detected — ${location}</div><div class="notif-desc">ESP32 triggered. GPS location captured. Alert sent to dashboard.</div><div class="notif-time">⏱ Just now — ${time}</div></div>`;
+  item.onclick = ()=>item.remove();
+  list.insertBefore(item, list.firstChild);
+}
+
+function addNotificationFromAccident(accident, sourceLabel){
+  const list = document.getElementById('notifList');
+  if(!list) return;
+  const location = escapeHtml(accident.location_text || accident.location_name || formatCoordinates(accident));
+  const time = escapeHtml(formatReportTime(accident.sensor_time || accident.accident_time || accident.created_at));
+  const severity = escapeHtml(String(accident.severity || 'high').toUpperCase());
+  const item = document.createElement('div');
+  item.className = 'notif-item critical new';
+  item.innerHTML = `<div class="notif-icon">🚨</div><div><div class="notif-title">NEW: Accident Detected - ${location}</div><div class="notif-desc">${escapeHtml(sourceLabel)} record received. Severity: ${severity}. GPS: ${escapeHtml(formatCoordinates(accident))}</div><div class="notif-time">Just now - ${time}</div></div>`;
+  item.onclick = ()=>showAccidentDetails(accident);
+  list.insertBefore(item, list.firstChild);
+}
+
+function addTableRow(loc, time){
+  const tbody = document.getElementById('accTableBody');
+  const rows = tbody.querySelectorAll('tr');
+  const num = String(rows.length+1).padStart(3,'0');
+  const latitude = Number(loc.latitude).toFixed(6);
+  const longitude = Number(loc.longitude).toFixed(6);
+  const tr = document.createElement('tr');
+  tr.className = 'new-row';
+  tr.innerHTML = `<td><b>${num}</b></td><td>${loc.name}</td><td>${latitude}</td><td>${longitude}</td><td>${time}</td><td><span class="badge high">Critical</span></td><td><span class="status-dot" style="background:var(--orange)"></span><span class="badge active-b">Active</span></td>`;
+  tr.onclick = ()=>showPinInfo(loc.name,'LIVE accident — just detected',`Latitude: ${latitude}\nLongitude: ${longitude}\nSensor alert triggered!`);
+  tbody.insertBefore(tr, tbody.firstChild);
+  animCount(document.getElementById('cnt1'), parseInt(document.getElementById('cnt1').textContent)+1);
+}
+
+// ── ALERT CLOSE ──────────────────────────────────────────
+function closeAlert(){
+  document.getElementById('phoneAlert').classList.remove('show');
+}
+
+// ── CLEAR ALERTS ─────────────────────────────────────────
+function clearAlerts(){
+  document.getElementById('notifList').innerHTML='<div style="text-align:center;padding:20px;color:var(--text2);font-size:0.82rem">✅ All alerts cleared</div>';
+}
+
+// ── SENSOR INSPECT ────────────────────────────────────────
+function inspectSensor(name){
+  const latestGps = getLatestGpsReport(latestAccidentReports);
+  if(name === 'GPS' && latestGps){
+    alert(`GPS Module\n\nLatitude: ${Number(latestGps.latitude).toFixed(6)}\nLongitude: ${Number(latestGps.longitude).toFixed(6)}\nDatabase Record: #${latestGps.id || 'NA'}\nFunction: Sends exact accident location to dashboard`);
+    return;
+  }
+  const info={
+    'ESP32':'ESP32 Microcontroller\n\nRole: Main brain of the system\nWiFi: Connected to dashboard\nStatus: Online\nFunction: Reads all sensors & sends data to server',
+    'MPU6050':'MPU6050 Accelerometer\n\nCurrent Reading: 0.2G (Normal)\nAlert Threshold: >3G\nFunction: Detects sudden jerk/tilt caused by accident impact\nIn accident: Value spikes to 6–10G',
+    'Vibration':'Vibration Sensor\n\nCurrent Frequency: 12Hz (Normal)\nAlert Threshold: >200Hz\nFunction: Detects physical collision impact\nWorks alongside MPU6050 for accuracy',
+    'GPS':'GPS Module\n\nLatitude: 18.501832°N\nLongitude: 73.863591°E\nAccuracy: ±2 meters\nFunction: Sends exact accident location to dashboard'
+  };
+  alert(info[name]||'Sensor info');
+}
+
+// ── ANIM COUNT ───────────────────────────────────────────
+function animCount(el, target){
+  let start=0, begin=null;
+  const dur=800;
+  const step=ts=>{
+    if(!begin)begin=ts;
+    const p=Math.min((ts-begin)/dur,1);
+    el.textContent=Math.floor(p*target);
+    if(p<1)requestAnimationFrame(step);
+    else el.textContent=target;
+  };
+  requestAnimationFrame(step);
+}
+
+// ── CHART ────────────────────────────────────────────────
+const chartCanvas = document.getElementById('accidentChart');
+if(window.Chart && chartCanvas){
+  const ctx = chartCanvas.getContext('2d');
+  new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+      datasets:[
+        {label:'Injured',data:[28,35,22,30,42,38,25,31,29,33,26,30],backgroundColor:'rgba(59,130,246,0.7)',borderRadius:5},
+        {label:'Deaths', data:[3,5,2,4,7,5,3,4,3,5,2,4],            backgroundColor:'rgba(255,59,59,0.75)',borderRadius:5}
+      ]
+    },
+    options:{
+      responsive:true,
+      plugins:{legend:{position:'top',labels:{font:{family:'DM Sans',size:11},boxWidth:11}}},
+      scales:{
+        x:{grid:{display:false},ticks:{font:{family:'DM Sans',size:10}}},
+        y:{grid:{color:'#f1f5f9'},ticks:{font:{family:'DM Sans',size:10}}}
+      }
+    }
+  });
+}
+
+// ── LIVE CLOCK ───────────────────────────────────────────
+function updateClock(){
+  const now = new Date();
+  document.getElementById('topbarDate').textContent =
+    now.toLocaleDateString('en-IN',{weekday:'long',year:'numeric',month:'long',day:'numeric'}) +
+    ' · ' + now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+updateClock();
+setInterval(updateClock, 1000);
+loadRecentAccidentReports();
+setInterval(loadRecentAccidentReports, accidentPollMs);
+
+// ── RANDOM SENSOR FLICKER ────────────────────────────────
+setInterval(()=>{
+  if(!simulating){
+    document.getElementById('mpuVal').textContent = (Math.random()*0.4+0.1).toFixed(2);
+    document.getElementById('vibVal').textContent = Math.floor(Math.random()*8+8);
+  }
+}, 2000);
+</script>
+</body>
+</html>

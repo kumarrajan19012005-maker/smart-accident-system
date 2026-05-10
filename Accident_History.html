@@ -146,7 +146,7 @@ function getAccidentApiEndpoint(){
   if(window.location.protocol.startsWith('http') && window.location.port === '8000'){
     return `${window.location.origin}/api/accidents`;
   }
-  return `http://${host}:8000/api/accidents`;
+  return `https://smart-accident-system.onrender.com`;
 }
 const accidentApiEndpoint = getAccidentApiEndpoint();
 let allAccidents = [];
